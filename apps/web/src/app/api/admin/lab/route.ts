@@ -475,6 +475,19 @@ const CASES: Record<string, LabCase> = {
     idea: "Un Reel qui donne envie de réserver un cours d'essai.",
     clips: [48562, 48547, 48553, 48558, 48548, 48560, 48552],
   },
+  // A real visit filmed by phone, uneven footage: the director's first bench (own=visite.mov,…&steal=<the Reel sent>).
+  indar: {
+    name: "Indar",
+    business: "studio de Pilates Reformer",
+    facts: [
+      "Studio de Pilates Reformer au 26 boulevard Saint-Germain, Paris 5e",
+      "6 reformers, cours de 50 min en petit groupe, tous niveaux, lumière du jour",
+      "Offre découverte : 1 cours acheté = 1 cours offert pour la première venue",
+    ],
+    brand: { colors: ["#6b1f2e", "#c9b08a", "#ffffff", "#171717"], fonts: ["Nunito", "Source Serif 4"], tone: "tutoiement doux, phrases courtes et calmes, mots simples" },
+    title: "Visite d'Indar",
+    idea: "Une visite du studio, dans l'esprit du Reel que je t'envoie.",
+  },
   barbier: {
     name: "Le Comptoir",
     business: "barbier",

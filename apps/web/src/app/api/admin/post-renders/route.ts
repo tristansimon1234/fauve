@@ -9,7 +9,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 // and its photos as they would be published (a carousel's slides, the cover first):
 // POST ?post=<uuid> with CRON_SECRET (Authorization: Bearer …), from the database by net.http_post.
 // &render=slides makes its photos again when they are not its plan's (a render lost or failed).
-// &media=1 adds the photos and videos it was made from (its media_ids), as she sent them, to try them elsewhere.
+// &media=1 adds the photos and videos it was made from (its media_ids), as she sent them
+// (never a steadied copy), to try them elsewhere.
 
 export const maxDuration = 300;
 
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
   const plans = plansRead.data ?? [];
   const sources =
     params.get("media") === "1" && row?.media_ids?.length
-      ? ((await db.from("media_assets").select("id, kind, storage_path").in("id", row.media_ids)).data ?? [])
+      ? ((await db.from("media_assets").select("id, kind, storage_path, original_path").in("id", row.media_ids)).data ?? []).map((m) => ({ ...m, storage_path: (m.original_path ?? m.storage_path) as string | null }))
       : [];
   const version = new Map(plans.map((p) => [p.id as string, p.version as number]));
   const renders = plans.length
