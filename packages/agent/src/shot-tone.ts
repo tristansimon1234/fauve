@@ -188,8 +188,11 @@ export const lookGrades = (look: ReelLook | null | undefined): boolean =>
   Boolean(look) &&
   [look!.exposure, look!.contrast, look!.saturation, look!.warmth, look!.tint, look!.fade, look!.split, look!.hue, look!.glow, look!.soft, look!.bleed].some((v) => Math.abs(v) > 1e-3);
 
-/** How a plan's colours are finished: its finish, « auto » by default; an effects agent's video is played as it is. */
-export const colourMode = (plan: TonePlan): ColourMode => (plan.baked ? "off" : (plan.finish?.colour ?? "auto"));
+/**
+ * How a plan's colours are finished: as filmed, unless a correction was asked for (Tristan, 23 December, of footage
+ * retouched on its own: « énormément d'effets sur les vidéos qui rendent vraiment pas bien et pas sobres »).
+ */
+export const colourMode = (plan: TonePlan): ColourMode => (plan.baked ? "off" : (plan.finish?.colour ?? "off"));
 
 /** A plan that recreates a model's or a Reel's look deliberately: its shots are only matched to each other, without the light finish. */
 export const deliberateLook = (plan: TonePlan): boolean => Boolean(plan.skill) || lookGrades(planLook(plan));

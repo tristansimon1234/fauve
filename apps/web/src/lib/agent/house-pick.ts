@@ -24,6 +24,7 @@ import {
 } from "@fauve/agent";
 import { outputFormat, readAnswer } from "@fauve/agent/answer";
 import { MONTAGE_SKILLS } from "@fauve/agent/skills";
+import { env } from "@/lib/env";
 import { houseInspiration } from "@/lib/house-models";
 import { skillGate } from "@/lib/skill-reviews";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -118,6 +119,8 @@ export async function pickHouseModel(input: {
   voice?: boolean;
   first?: boolean;
 }): Promise<{ key: string; next?: string; why?: string } | null> {
+  // The director of every new Reel starts from her images, never from one of Edith's models (reel-director.ts).
+  if (env("REEL_DIRECTOR")) return null;
   const db = supabaseAdmin();
   const postId = input.postId ?? NO_POST;
   const [files, avoid, studio, taste, gate] = await Promise.all([

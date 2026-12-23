@@ -36,8 +36,9 @@ const graded = (g: ShotGrade | "as_filmed" | null): ShotGrade => {
 /** The mean light a shot shows once its curve is laid (its mean through the curve: what the gamma aims at). */
 const shown = (g: ShotGrade | null, mean: number) => throughCurve(g?.curve, mean);
 
+/** A Reel whose colours were asked to be corrected (« auto »): as filmed otherwise. */
 function plan(segments: object[], extra: Partial<EditPlan> = {}): EditPlan {
-  return editPlanSchema.parse({ format: "9:16", duration: 8, template: "libre", segments, texts: [{ text: "Le samedi", style: "hook", from: 0, to: 2, emphasis: [] }], images: [], transitions: "cut", subtitles: false, music: null, ...extra });
+  return editPlanSchema.parse({ format: "9:16", duration: 8, template: "libre", segments, texts: [{ text: "Le samedi", style: "hook", from: 0, to: 2, emphasis: [] }], images: [], transitions: "cut", subtitles: false, music: null, finish: { colour: "auto" }, ...extra });
 }
 const shot = (id: string, t?: ShotTone, more: object = {}) => ({ clip_id: id, in: 0, out: 2, zoom: "none", ...(t ? { tone: t } : {}), ...more });
 
@@ -141,6 +142,13 @@ test("on a model, the shots are matched to each other only: no pull toward a sta
   // Without a model, it is lifted a little and its warmth softened.
   const free = reelGrades(plan(segments, { finish: { colour: "natural" } }));
   assert.ok(free.every((g) => g && g !== "as_filmed" && shown(g, 0.2) > 0.2));
+});
+
+test("as filmed unless asked: no shot is read nor graded on its own", () => {
+  const p = plan([shot("a", tone(0.2)), shot("b")], { finish: undefined });
+  assert.equal(colourMode(p), "off");
+  assert.deepEqual(reelGrades(p), ["as_filmed", "as_filmed"]);
+  assert.deepEqual(tonePassages(p), []);
 });
 
 test("as filmed: the whole Reel (finish.colour off), a shot she asked for, an effects agent's video", () => {

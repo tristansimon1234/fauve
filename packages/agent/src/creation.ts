@@ -81,7 +81,7 @@ export function creationSteps(effort: Effort, p: Picked, music: boolean, effect 
   if (effect) {
     return [
       { phase: "watch", label: `Je regarde ${mediaPhrase(p)}` },
-      { phase: "edit", label: "Je fais ton effet image par image et je vérifie chaque geste" },
+      { phase: "edit", label: "Je monte ta vidéo, je la regarde et je la corrige" },
       { phase: "render", label: music ? "Je pose la musique" : "Je finis la vidéo" },
     ];
   }

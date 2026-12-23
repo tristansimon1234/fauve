@@ -8,7 +8,7 @@ export type JobKind = "montage" | "text_layer" | "elements" | "carousel" | "effe
 export const JOB_STEPS: Record<JobKind, { stage: string; label: string }[]> = {
   montage: [
     { stage: "design", label: "Montage" },
-    { stage: "effects", label: "Effet" },
+    { stage: "effects", label: "Fabrication" },
     { stage: "alternative", label: "2e version" },
     { stage: "render", label: "Rendu" },
     { stage: "review", label: "Relecture" },
@@ -33,7 +33,7 @@ export const JOB_STEPS: Record<JobKind, { stage: string; label: string }[]> = {
     { stage: "fix", label: "Correction" },
   ],
   // Her words on an effect: its own script draws it again, then the music goes on it.
-  effect_words: [{ stage: "render", label: "Tes mots sur l’effet" }],
+  effect_words: [{ stage: "render", label: "Tes mots sur la vidéo" }],
   // A video made again from the chat (its music, its voice, its text styles): only its render.
   rerender: [{ stage: "render", label: "Nouvelle version" }],
 };

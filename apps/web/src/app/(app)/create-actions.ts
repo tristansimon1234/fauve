@@ -221,7 +221,7 @@ export async function launchCreation(input: LaunchInput): Promise<LaunchResult> 
   ];
   after(() => startMontage(studioId, accepted, { notify: true, route, request: { via: "create", lines: request } }));
   const level = quote.effort ?? effort;
-  const effect = route === "agent";
+  const effect = route === "agent" || route === "reel";
   return {
     ok: true,
     postId: created.id,

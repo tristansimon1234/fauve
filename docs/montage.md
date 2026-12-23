@@ -1,5 +1,7 @@
 # La chaîne du montage d'un Reel
 
+**Depuis le 23 décembre 2026, un nouveau Reel est fait par le réalisateur (`docs/realisateur.md`) ; cette chaîne reste en secours et corrige les Reels qu'elle a faits.**
+
 De la demande au Reel livré : l'outil `montage`, la tâche de fond `/api/jobs/montage`, les niveaux de soin, le contrat et sa demande mot pour mot, les formes (composition, photos), le suivi des travaux.
 
 Détail déplacé de CLAUDE.md le 4 novembre 2026, mot pour mot : un paragraphe par fonction. Quand une fonction change, son paragraphe change ici.

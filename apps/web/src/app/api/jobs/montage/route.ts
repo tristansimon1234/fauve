@@ -10,6 +10,8 @@ import {
   EFFECTS_TIMEOUT_MINUTES,
   effectPlan,
   effectWords,
+  MONTAGE_CEILING,
+  MONTAGE_ROUTES,
   DEFAULT_EFFORT,
   EFFORTS,
   effortSchema,
@@ -145,7 +147,7 @@ const bodySchema = z.object({
   /** What she fixed for this Reel, read once from her request at its design (the editor and the voice obey it). */
   contract: reelContractSchema.optional(),
   /** Who makes this Reel, decided once at its design: the effects agent or the chain. */
-  route: z.enum(["agent", "chain"]).optional(),
+  route: z.enum(MONTAGE_ROUTES).optional(),
   /** Made freely, in none of Edith's models (the lab's creative test, free=1): the editor and the motion designer choose everything. */
   free: z.boolean().optional(),
   /** A Reel already made, redone as a new creation (Edith's montage `refaire`, or « sois créatif » in her words): made freely, from her files. */
@@ -173,7 +175,7 @@ const bodySchema = z.object({
   effect: z
     .object({
       session: z.string().max(80),
-      files: z.array(z.string().max(80)).max(40),
+      files: z.array(z.string().max(80)).max(80),
       voice: z.uuid().nullable(),
       started: z.string().max(40),
       names: z.array(z.object({ name: z.string().max(60), media_id: z.string().max(80) })).max(25).optional(),
@@ -460,8 +462,10 @@ async function effectsFirst(job: Job): Promise<boolean> {
   try {
     if (job.route === "chain") return false;
     if (!job.route) job.route = await effectRoute(job.studioId, { postId: job.postId, correction: Boolean(job.correction), brief: job.brief, mediaIds: job.mediaIds });
-    if (job.route !== "agent") return false;
+    if (job.route === "chain") return false;
     await setQuoteStage(job.quoteId, "design");
+    // The Reel she sends as an example: her own look on it or not, as she asked (the chain reads it with its models).
+    if (job.route === "reel" && !job.correction) await ensureCopyCharter({ studioId: job.studioId, postId: job.postId, brief: job.brief }).catch((error: unknown) => console.warn("copy charter not read", job.postId, error));
     if (await voiceFirst(job)) return true;
     await next(job, { step: "effects" });
     return true;
@@ -481,10 +485,12 @@ class EffectUnavailable extends Error {}
  */
 async function effects(job: Job) {
   await setQuoteStage(job.quoteId, "effects");
-  const ceiling = job.quoteId ? await switchQuoteToEffect(job.quoteId, Boolean(job.correction)) : EFFECT_MAX_CREDITS[job.correction ? "fix" : "reel"];
+  // The director's Reel keeps the launched quote: charged on its real cost, within its bounds (chargeOf).
+  const director = job.route === "reel";
+  const ceiling = director ? await launchedCeiling(job) : job.quoteId ? await switchQuoteToEffect(job.quoteId, Boolean(job.correction)) : EFFECT_MAX_CREDITS[job.correction ? "fix" : "reel"];
   if (ceiling === null) {
     // A correction of her effect cannot be made by the chain: it waits for her credits (nothing is charged).
-    if (job.correction) throw new EffectUnavailable("Il ne te reste pas assez de crédits pour refaire l’effet : ils reviennent à ton renouvellement.");
+    if (job.correction) throw new EffectUnavailable("Il ne te reste pas assez de crédits pour refaire la vidéo : ils reviennent à ton renouvellement.");
     console.log("effects: too few credits for an effect, the chain makes it", job.postId);
     await next(job, { step: "design", route: "chain" });
     return;
@@ -498,13 +504,22 @@ async function effects(job: Job) {
     studioId: job.studioId,
     postId: job.postId,
     mediaIds,
-    request: job.brief?.trim() || "Un Reel avec l’effet qu’elle imagine sur sa vidéo.",
+    request: job.brief?.trim() || (director ? "Un beau Reel avec ses images." : "Un Reel avec l’effet qu’elle imagine sur sa vidéo."),
     previousRender: (previous?.storage_path as string | null) ?? null,
     ceiling,
+    director,
   });
   // On the job before the next call: if it cannot be queued, the session is ended with the rest.
   job.effect = { ...started, started: new Date().toISOString() };
   await next(job, { step: "effects_wait" });
+}
+
+/** The most the launched quote can charge her (credits), which the director's spending limit follows; without one (a lab run), a new Reel's or a correction's own ceiling. */
+async function launchedCeiling(job: Job): Promise<number> {
+  const usual = MONTAGE_CEILING[job.correction ? "correction" : (job.effort ?? "rapide")];
+  if (!job.quoteId) return usual;
+  const { data } = await supabaseAdmin().from("credit_quotes").select("max").eq("id", job.quoteId).maybeSingle();
+  return (data?.max as number | undefined) ?? usual;
 }
 
 /**
@@ -559,7 +574,8 @@ async function effectsWait(job: Job) {
  */
 async function effectsDone(job: Job, effect: NonNullable<Job["effect"]>, state: EffectsState) {
   const out = await collectEffects(effect.session, effect.files);
-  await logEffectsCost(job.studioId, job.postId, effect.session, state);
+  const director = job.route === "reel";
+  await logEffectsCost(job.studioId, job.postId, effect.session, state, director ? "reel_director" : "effects_agent");
   if (!out) throw new Error(`effects: no video out of the session (${state.stop ?? "stopped"})`);
   await setQuoteStage(job.quoteId, "render");
   const db = supabaseAdmin();
@@ -577,7 +593,7 @@ async function effectsDone(job: Job, effect: NonNullable<Job["effect"]>, state: 
       mime_type: "video/mp4",
       size_bytes: out.mp4.length,
       duration: out.seconds,
-      ai: { mode: "effect", session: effect.session, notes: out.notes },
+      ai: { mode: director ? "director" : "effect", session: effect.session, notes: out.notes },
       consent_ok: true,
     })
     .select("id")
@@ -589,6 +605,7 @@ async function effectsDone(job: Job, effect: NonNullable<Job["effect"]>, state: 
     mediaId: asset.data.id as string,
     seconds: out.seconds,
     session: effect.session,
+    ...(director ? { by: "director" as const, ...(out.tempo ? { tempo: out.tempo } : {}) } : {}),
     // Her voice is in the video already: the plan names it for the music (under a voice) and the page.
     ...(effect.voice ? { voice: { media_id: effect.voice, at: VOICE_AT } } : {}),
     kit: kit && out.kit ? { path: kit, words: out.kit.words, files: effect.names ?? [] } : null,
@@ -602,7 +619,7 @@ async function effectsDone(job: Job, effect: NonNullable<Job["effect"]>, state: 
   await endEffectsSession(effect.session, effect.files);
   job.effect = undefined;
   const costEur = state.costUsd === null ? null : usdToEur(state.costUsd, env("USD_TO_EUR"));
-  await deliver(job, { planId: row.id, renderId: rendered.renderId, rationale: out.message?.slice(0, 600) }, { reviewed: false, effect: { checked: state.satisfied, costEur, words: effectWords(plan).length > 0 } });
+  await deliver(job, { planId: row.id, renderId: rendered.renderId, rationale: out.message?.slice(0, 600) }, director ? { reviewed: false, words: effectWords(plan).length > 0 } : { reviewed: false, effect: { checked: state.satisfied, costEur, words: effectWords(plan).length > 0 } });
 }
 
 /**
@@ -617,7 +634,7 @@ async function backToChain(job: Job, error: unknown) {
   if (job.quoteId) await restoreChainQuote(job.quoteId);
   if (job.correction) {
     await reopenQuote(job.quoteId);
-    const said = error instanceof EffectUnavailable ? error.message : "Je n’ai pas réussi à refaire l’effet cette fois : ta version d’avant reste telle quelle. Aucun crédit n’a été débité. Tu veux que je réessaie ?";
+    const said = error instanceof EffectUnavailable ? error.message : "Je n’ai pas réussi à refaire la vidéo cette fois : ta version d’avant reste telle quelle. Aucun crédit n’a été débité. Tu veux que je réessaie ?";
     await notifyFailure(target, said, error);
     return;
   }
@@ -848,6 +865,8 @@ type Care = {
   line?: string;
   /** What the critic would still correct (the last round allowed found something). */
   left?: string;
+  /** Made by the director: she can change its words herself, free. */
+  words?: boolean;
   /** Made by the effects agent: its grader passed it (checked) or not, what its session cost (€, null: not read), and whether she can change its words herself. */
   effect?: { checked: boolean; costEur: number | null; words?: boolean };
 };
@@ -864,6 +883,7 @@ function careLine(compared: boolean, outcome: Care | null): string {
       .filter(Boolean)
       .join(" ");
   }
+  if (outcome?.words) return "Pour changer ses mots, dis-moi lesquels : c’est gratuit.";
   const left = outcome?.left?.trim().replace(/[\s.]+$/, "");
   return [
     compared ? "J’ai préparé deux versions et gardé la meilleure." : "",

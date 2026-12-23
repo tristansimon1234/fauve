@@ -11,6 +11,11 @@ import {
   COPY_SYSTEM,
   copyRubric,
   cutoutSchema,
+  DIRECTOR_MIN_CENTS,
+  DIRECTOR_MODEL,
+  DIRECTOR_SYSTEM,
+  directorBudgetCents,
+  directorTask,
   EFFECT_ROUTER_PROMPT,
   effectRouteSchema,
   effectsBudgetCents,
@@ -27,7 +32,9 @@ import {
   momentsLine,
   isBaked,
   KIT_FILE,
+  type MontageRoute,
   mp4Duration,
+  readDirectorTempo,
   readEffectWords,
   memoryLines,
   signatureLines,
@@ -36,14 +43,17 @@ import {
   textDrawingWords,
   usdToEur,
   voiceTranscriptSchema,
+  type ClipAnalysis,
   type EditPlan,
   type EffectRoute,
   type EffectsTaskInput,
   type EffectWord,
+  TEMPO_FILE,
   WORDS_FILE,
 } from "@fauve/agent";
 import { outputFormat } from "@fauve/agent/answer";
 import { anthropic, logClaudeCost } from "@/lib/agent/run";
+import { costMeta } from "@/lib/cost-scope";
 import { env } from "@/lib/env";
 import { ensureCutouts } from "@/lib/render/cutout";
 import { stealReelInSandbox, TRACK_MODELS } from "@/lib/render/sandbox";
@@ -60,6 +70,8 @@ import { noteGap } from "@/lib/toolkit";
 const NAME = "simone-effects";
 /** The director that remakes a Reel she sent, with her files (the workshop's copy mode), in the same environment. */
 const COPY_NAME = "simone-copy";
+/** The director of every new Reel (packages/agent/src/reel-director.ts), in the same environment. */
+const DIRECTOR_NAME = "edith-director";
 /** The longest the copy waits for her photos' cut-outs before its session starts (its step has 800 s in all). */
 const CUTOUTS_WAIT_MS = 4 * 60_000;
 /** The agent that draws an effect again with her words: its own script, run by a lighter model in the same environment. */
@@ -112,28 +124,32 @@ export async function routeEffect(studioId: string, request: string | undefined,
 }
 
 /**
- * Who makes a montage: a correction of a Reel the effects agent drew goes back to it (the chain cannot
- * correct a video drawn image by image), a new Reel goes to it when her request holds an effect on what
- * moves in her video (routeEffect; never when EFFECTS_AGENT is off); the chain makes everything else.
+ * Who makes a montage: a correction of a Reel an agent made goes back to it (the chain cannot correct a
+ * finished video), a new Reel goes to the effects workshop when her request holds an effect on what moves
+ * in her video (routeEffect; never when EFFECTS_AGENT is off), and to the director otherwise (« reel »); the
+ * former chain makes it when REEL_DIRECTOR is off or without any file of hers.
  * Decided once, when the montage starts (her reply says how long it takes), and kept on the job.
  */
-export async function effectRoute(studioId: string, input: { postId: string; correction: boolean; brief?: string | null; mediaIds?: string[] }): Promise<"agent" | "chain"> {
+export async function effectRoute(studioId: string, input: { postId: string; correction: boolean; brief?: string | null; mediaIds?: string[] }): Promise<MontageRoute> {
   const db = supabaseAdmin();
   const { data: post } = await db.from("posts").select("kind, edit_plan_id, media_ids").eq("id", input.postId).eq("studio_id", studioId).maybeSingle();
   if (post?.kind !== "reel") return "chain";
   if (input.correction) {
     const current = post.edit_plan_id ? (await db.from("edit_plans").select("plan").eq("id", post.edit_plan_id as string).maybeSingle()).data : null;
-    return isBaked(current?.plan as EditPlan | null) ? "agent" : "chain";
+    const plan = current?.plan as EditPlan | null;
+    return !isBaked(plan) ? "chain" : plan!.baked!.by === "director" ? "reel" : "agent";
   }
-  if (!env("EFFECTS_AGENT")) return "chain";
   const ids = input.mediaIds?.length ? input.mediaIds : ((post.media_ids as string[] | null) ?? []);
   const { data: media } = ids.length ? await db.from("media_assets").select("kind").eq("studio_id", studioId).in("id", ids) : { data: [] };
   const videos = (media ?? []).filter((m) => m.kind === "video").length;
+  // With her files, the director makes every Reel that is not the workshop's.
+  const usual: MontageRoute = env("REEL_DIRECTOR") && media?.length ? "reel" : "chain";
+  if (!env("EFFECTS_AGENT")) return usual;
   // The Reel she copies is part of her request: its moments (an effect after another) say what it takes.
   const followed = await postStyle(studioId, input.postId).catch(() => undefined);
   // One of Edith's own models is a composition the chain makes (its reference code is the motion designer's), cut-outs
   // at every frame included: never the workshop (a « Titre derrière toi » had gone there, at its price and its 10 to 30 min).
-  if (followed?.house) return "chain";
+  if (followed?.house) return usual;
   // A Reel she sent to remake goes to the workshop's director only when it holds a real effect (routeEffect, below,
   // reads its moments): a simple one (a held message, cuts, cut-outs laid over) is remade by code, in the chain
   // (copyPlan), for the chain's price (Tristan: « réduire le nombre d'agents, améliorer la qualité mais garder les marges »).
@@ -147,7 +163,7 @@ export async function effectRoute(studioId: string, input: { postId: string; cor
     // An effect the chain cannot make: noted, a gap that comes back becomes a tool (toolkit).
     await noteGap({ studioId, postId: input.postId, source: "effects", label: route.effect || "un effet sur sa vidéo", request: input.brief, detail: route.why });
   }
-  return route.agent ? "agent" : "chain";
+  return route.agent ? "agent" : usual;
 }
 
 /** The environment, created once and found again by name; it follows CONFIG. */
@@ -187,12 +203,6 @@ async function workshopAgent(name: string, model: { id: string; effort: "high" |
     return a.id;
   }
   return (await client.beta.agents.create({ name, ...definition })).id;
-}
-
-/** The environment and the agent, created once and found again by name; both follow CONFIG and EFFECTS_SYSTEM. */
-export async function effectsSetup(): Promise<{ environment: string; agent: string }> {
-  const environment = await effectsEnvironment();
-  return { environment, agent: await workshopAgent(NAME, { id: CLAUDE_MODEL, effort: "high" }, EFFECTS_SYSTEM) };
 }
 
 async function stored(path: string): Promise<Buffer> {
@@ -246,29 +256,36 @@ export async function startEffectsSession(input: {
   previousRender?: string | null;
   /** The most she can be charged for it (credits): the session's spending limit follows. */
   ceiling: number;
+  /** The director of every new Reel makes it, not the effects workshop. */
+  director?: boolean;
 }): Promise<EffectsSession> {
-  const cents = effectsBudgetCents(input.ceiling, usdToEur(1, env("USD_TO_EUR")));
-  if (cents < 100) throw new Error("effects: budget too small for an effect");
+  const director = Boolean(input.director);
+  const rate = usdToEur(1, env("USD_TO_EUR"));
+  const cents = director ? directorBudgetCents({ correction: Boolean(input.previousRender), ceiling: input.ceiling, usdToEur: rate }) : effectsBudgetCents(input.ceiling, rate);
+  if (cents < (director ? DIRECTOR_MIN_CENTS : 100)) throw new Error("effects: budget too small for a session");
   const db = supabaseAdmin();
   const client = anthropic();
-  const [{ environment, agent: effectsAgent }, studio, brand, post, assets] = await Promise.all([
-    effectsSetup(),
+  const [environment, studio, brand, post, assets] = await Promise.all([
+    effectsEnvironment(),
     db.from("studios").select("name, business_type, memory").eq("id", input.studioId).single(),
     db.from("brand_profiles").select("profile").eq("studio_id", input.studioId).order("version", { ascending: false }).limit(1).maybeSingle(),
-    db.from("posts").select("voice_media_id, edit_plan_id").eq("id", input.postId).eq("studio_id", input.studioId).single(),
+    db.from("posts").select("voice_media_id, edit_plan_id, music").eq("id", input.postId).eq("studio_id", input.studioId).single(),
     input.mediaIds.length
-      ? db.from("media_assets").select("id, kind, storage_path, mime_type, duration").eq("studio_id", input.studioId).in("id", input.mediaIds)
-      : Promise.resolve({ data: [] as { id: string; kind: string; storage_path: string; mime_type: string | null; duration: number | null }[] }),
+      ? db.from("media_assets").select("id, kind, storage_path, original_path, stabilized, mime_type, duration").eq("studio_id", input.studioId).in("id", input.mediaIds)
+      : Promise.resolve({ data: [] as { id: string; kind: string; storage_path: string; original_path: string | null; stabilized: unknown; mime_type: string | null; duration: number | null }[] }),
   ]);
   const media = input.mediaIds.flatMap((id) => (assets.data ?? []).filter((a) => a.id === id && (a.kind === "video" || a.kind === "image")));
   const followed = await postStyle(input.studioId, input.postId).catch(() => undefined);
   // A Reel she sent to remake (its style, then the model itself below): photos are enough for it.
-  const copying = Boolean(followed && !followed.own);
-  if (!media.length || (!copying && !media.some((m) => m.kind === "video"))) throw new Error("effects: no video to work on");
+  // (for the director: a Reel she sent, never one of Edith's own models).
+  const copying = Boolean(followed && !followed.own && !(director && followed.house));
+  if (!media.length || (!director && !copying && !media.some((m) => m.kind === "video"))) throw new Error("effects: no video to work on");
   const { data: analyses } = await db.from("clip_analyses").select("media_id, analysis").in("media_id", media.map((m) => m.id as string));
+  const said = new Map<string, NonNullable<ClipAnalysis["words"]>>();
   const about = new Map(
     (analyses ?? []).flatMap((a) => {
       const read = clipAnalysisSchema.safeParse(a.analysis);
+      if (read.success && read.data.words?.length) said.set(a.media_id as string, read.data.words);
       return read.success ? [[a.media_id as string, read.data.summary.slice(0, 300)]] : [];
     }),
   );
@@ -285,9 +302,14 @@ export async function startEffectsSession(input: {
   const names: EffectsSession["names"] = [];
   const files: EffectsTaskInput["files"] = media.map((m) => {
     const name = named.get(m.id as string)!;
-    uploads.push({ name, mount: `/${name}`, bytes: () => stored(m.storage_path as string) });
+    // The director works on the video as she filmed it, not on a copy steadied before.
+    const path = director && m.stabilized && m.original_path ? (m.original_path as string) : (m.storage_path as string);
+    uploads.push({ name, mount: `/${name}`, bytes: () => stored(path) });
     names.push({ name, media_id: m.id as string });
-    return { name, kind: kindOf(m), seconds: m.kind === "video" && m.duration !== null ? Number(m.duration) : null, about: about.get(m.id as string) ?? null };
+    const spoken = director ? said.get(m.id as string) : undefined;
+    const words = spoken ? `${name.replace(/\.[a-z0-9]+$/i, "")}.mots.json` : undefined;
+    if (words) uploads.push({ name: words, mount: `/${words}`, bytes: async () => Buffer.from(JSON.stringify(spoken)) });
+    return { name, kind: kindOf(m), seconds: m.kind === "video" && m.duration !== null ? Number(m.duration) : null, about: about.get(m.id as string) ?? null, ...(words ? { words } : {}) };
   });
   let voice: EffectsTaskInput["voice"] = null;
   if (post.data?.voice_media_id) {
@@ -308,9 +330,9 @@ export async function startEffectsSession(input: {
     uploads.push({ name: WORDS_FILE, mount: `/${WORDS_FILE}`, bytes: async () => Buffer.from(JSON.stringify(before?.words ?? [])) });
   }
   for (const m of TRACK_MODELS) uploads.push({ name: m.file, mount: `/models/${m.file}`, bytes: () => model(m) });
-  const copy = copying && followed ? await copyMaterial(input.studioId, followed.inspiration_id, files, media, uploads) : null;
+  const copy = copying && followed ? await copyMaterial(input.studioId, followed.inspiration_id, files, media, uploads, !director) : null;
 
-  const task = effectsTask({
+  const given: EffectsTaskInput = {
     request: input.request,
     studio: {
       name: (studio.data?.name as string | null) ?? "",
@@ -321,15 +343,22 @@ export async function startEffectsSession(input: {
     brand: { colors: profile.colors ?? [], fonts: profile.fonts ?? [], signature: signatureLines(profile.signature) },
     files,
     voice,
-    copied: followed ? followedLine(followed) : null,
+    // A model Edith picked on its own for an earlier launch is not something she loves.
+    copied: followed && !(director && followed.picked) ? followedLine(followed) : null,
     copy,
     previous: input.previousRender ? { name: "avant.mp4", kit: Boolean(kit) } : null,
     models: TRACK_MODELS.map((m) => m.file),
     budgetUsd: cents / 100,
-  });
+  };
+  const keepsSound = (post.data?.music as { mode?: string } | null)?.mode === "model";
+  const task = director ? directorTask({ ...given, keepsSound }) : effectsTask(given);
 
-  // The copy director, or the effects agent: the same environment, each with its own system prompt.
-  const agent = copy ? await workshopAgent(COPY_NAME, { id: CLAUDE_MODEL, effort: "high" }, COPY_SYSTEM) : effectsAgent;
+  // The director of every Reel, the workshop's copy director or its effects agent: the same environment, each with its own system prompt.
+  const agent = director
+    ? await workshopAgent(DIRECTOR_NAME, { id: DIRECTOR_MODEL, effort: "medium" }, DIRECTOR_SYSTEM)
+    : copy
+      ? await workshopAgent(COPY_NAME, { id: CLAUDE_MODEL, effort: "high" }, COPY_SYSTEM)
+      : await workshopAgent(NAME, { id: CLAUDE_MODEL, effort: "high" }, EFFECTS_SYSTEM);
   const rubric = copy ? copyRubric({ voice: Boolean(voice), model: Boolean(copy.model) }) : effectsRubric({ voice: Boolean(voice) });
   const uploaded: string[] = [];
   try {
@@ -345,9 +374,10 @@ export async function startEffectsSession(input: {
       title: `Reel ${input.postId}`,
       resources,
       budget: { type: "limit", max_list_cost: { amount: String(cents), currency: "USD" } },
-      initial_events: [
-        { type: "user.define_outcome", description: task, rubric: { type: "text", content: rubric }, max_iterations: EFFECTS_MAX_ITERATIONS },
-      ],
+      // The director looks at its own Reel: a grader on top would take its budget from the Reel.
+      initial_events: director
+        ? [{ type: "user.message", content: [{ type: "text", text: task }] }]
+        : [{ type: "user.define_outcome", description: task, rubric: { type: "text", content: rubric }, max_iterations: EFFECTS_MAX_ITERATIONS }],
       metadata: { studio: input.studioId, post: input.postId },
     });
     return { session: session.id, files: uploaded, voice: voice ? (post.data!.voice_media_id as string) : null, names };
@@ -361,7 +391,7 @@ export async function startEffectsSession(input: {
 /**
  * What the copy director gets besides her files: the model itself, taken again from its link (a small copy to watch and
  * measure, never kept), its cuts measured on it (else the ones measured when it was read), its lettering, and her photos'
- * subjects cut out (made now when they are not yet), each added to the uploads.
+ * subjects cut out (made now when they are not yet, unless `cut` is false: only those already made), each added to the uploads.
  */
 async function copyMaterial(
   studioId: string,
@@ -369,6 +399,7 @@ async function copyMaterial(
   files: EffectsTaskInput["files"],
   media: { id: unknown; kind: unknown }[],
   uploads: { name: string; mount: string; bytes: () => Promise<Buffer> }[],
+  cut = true,
 ): Promise<NonNullable<EffectsTaskInput["copy"]>> {
   const db = supabaseAdmin();
   const { data: row } = await db.from("inspirations").select("url, style").eq("id", inspirationId).eq("studio_id", studioId).maybeSingle();
@@ -391,13 +422,13 @@ async function copyMaterial(
   // Her photos' subjects, cut out once (the cut-out sandbox), named after the photo they come from.
   const photos = media.filter((m) => m.kind === "image").map((m) => m.id as string);
   // Waited for a few minutes at most (one photo at a time in their sandbox): the ones made by then are given, the step goes on.
-  await Promise.race([
+  if (cut) await Promise.race([
     ensureCutouts(studioId, photos).catch((error: unknown) => console.warn("copy: cut-outs not made", error)),
     new Promise((resolve) => setTimeout(resolve, CUTOUTS_WAIT_MS)),
   ]);
-  const { data: cut } = photos.length ? await db.from("media_assets").select("id, cutout").in("id", photos) : { data: [] };
+  const { data: made } = photos.length ? await db.from("media_assets").select("id, cutout").in("id", photos) : { data: [] };
   const cutouts: NonNullable<EffectsTaskInput["copy"]>["cutouts"] = [];
-  for (const c of cut ?? []) {
+  for (const c of made ?? []) {
     const read = cutoutSchema.safeParse(c.cutout);
     const of = files[media.findIndex((m) => m.id === c.id)]?.name;
     if (!read.success || !of) continue;
@@ -463,6 +494,8 @@ export type EffectsOutput = {
   seconds: number;
   message: string | null;
   notes: string | null;
+  /** The tempo the director cut on, for the music. */
+  tempo?: number;
   /** Its kit and the texts it draws, when it left both: she changes the texts herself (null otherwise). */
   kit: { tar: Buffer; words: EffectWord[] } | null;
 };
@@ -489,7 +522,7 @@ export async function collectEffects(sessionId: string, given: string[]): Promis
   const mp4 = Buffer.from(await (await client.files.download(reel)).arrayBuffer());
   const seconds = mp4Duration(mp4);
   if (!seconds) return null;
-  return { mp4, seconds, message: effectsMessage(await text("message.txt")), notes: (await text("notes.md"))?.slice(0, 4000) ?? null, kit: await kitOf(out, await text(WORDS_FILE)) };
+  return { mp4, seconds, message: effectsMessage(await text("message.txt")), notes: (await text("notes.md"))?.slice(0, 4000) ?? null, tempo: readDirectorTempo(await text(TEMPO_FILE)), kit: await kitOf(out, await text(WORDS_FILE)) };
 }
 
 /** The kit a replay corrected to run (its words are hers): its bytes, or null when it left the kit as it was. */
@@ -517,7 +550,7 @@ export async function startReplaySession(input: { studioId: string; postId: stri
   const environment = await effectsEnvironment();
   const agent = await workshopAgent(REPLAY_NAME, { id: CHAT_MODEL, effort: "medium" }, EFFECTS_REPLAY_SYSTEM);
   const ids = baked.files.map((f) => f.media_id);
-  const { data: assets } = await db.from("media_assets").select("id, storage_path, transcript").eq("studio_id", input.studioId).in("id", ids);
+  const { data: assets } = await db.from("media_assets").select("id, storage_path, original_path, stabilized, transcript").eq("studio_id", input.studioId).in("id", ids);
   const uploads: { name: string; mount: string; bytes: () => Promise<Buffer> }[] = [
     { name: KIT_FILE, mount: `/${KIT_FILE}`, bytes: () => stored(baked.kit!) },
     { name: WORDS_FILE, mount: `/${WORDS_FILE}`, bytes: async () => Buffer.from(JSON.stringify(input.words)) },
@@ -525,7 +558,9 @@ export async function startReplaySession(input: { studioId: string; postId: stri
   for (const f of baked.files) {
     const asset = (assets ?? []).find((a) => a.id === f.media_id);
     if (!asset) throw new Error(`effects: ${f.name} is gone (her file)`);
-    uploads.push({ name: f.name, mount: `/${f.name}`, bytes: () => stored(asset.storage_path as string) });
+    // The same file as its script was written for (the director works on the video as she filmed it).
+    const path = baked.by === "director" && asset.stabilized && asset.original_path ? (asset.original_path as string) : (asset.storage_path as string);
+    uploads.push({ name: f.name, mount: `/${f.name}`, bytes: () => stored(path) });
     // Her voice comes with its words timed, as the agent had them.
     const transcript = f.media_id === input.plan.voice?.media_id ? voiceTranscriptSchema.safeParse(asset.transcript) : null;
     if (transcript?.success) uploads.push({ name: "voix.json", mount: "/voix.json", bytes: async () => Buffer.from(JSON.stringify(transcript.data.words)) });
@@ -581,7 +616,7 @@ async function kitOf(out: Map<string, string>, words: string | null): Promise<Ef
 }
 
 /** The session's spend at list prices, logged on the studio once it is over (the agent's, or a replay of her words). */
-export async function logEffectsCost(studioId: string, postId: string, sessionId: string, state: EffectsState, purpose: "effects_agent" | "effects_replay" = "effects_agent") {
+export async function logEffectsCost(studioId: string, postId: string, sessionId: string, state: EffectsState, purpose: "effects_agent" | "effects_replay" | "reel_director" = "effects_agent") {
   if (state.costUsd === null) return;
   const usage = state.usage as { input_tokens?: number; output_tokens?: number };
   const { error } = await supabaseAdmin()
@@ -592,15 +627,16 @@ export async function logEffectsCost(studioId: string, postId: string, sessionId
       provider: "anthropic",
       units: (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
       cost_eur: usdToEur(state.costUsd, env("USD_TO_EUR")),
-      meta: {
-        model: purpose === "effects_replay" ? CHAT_MODEL : CLAUDE_MODEL,
+      // Counted for its montage: the director's Reel is charged on what it cost (chargeOf).
+      meta: costMeta({
+        model: purpose === "effects_replay" ? CHAT_MODEL : purpose === "reel_director" ? DIRECTOR_MODEL : CLAUDE_MODEL,
         purpose,
         post_id: postId,
         session: sessionId,
         usage: state.usage,
         active_seconds: state.activeSeconds,
         cost_usd: state.costUsd,
-      },
+      }),
     });
   if (error) console.error("cost_events insert failed", error.message);
 }

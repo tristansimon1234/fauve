@@ -34,7 +34,7 @@ type EditorModule = typeof import("./reel-editor");
 
 const STEPS: Record<string, string> = {
   montage: "Edith refait le montage",
-  effet: "Edith fait l’effet image par image",
+  effet: "Edith monte ta vidéo et la regarde",
   "2e version": "Edith essaie une autre version",
   rendu: "Edith fabrique la vidéo",
   relecture: "Edith relit tout",

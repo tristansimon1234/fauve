@@ -4905,7 +4905,7 @@ test("a montage's progress steps follow its level", () => {
   assert.deepEqual(labels({ effort: "rapide", kind: "montage", effect: false }), ["Montage", "Rendu"]);
   assert.deepEqual(labels({ effort: "soigne", kind: "correction", effect: false }), ["Correction", "Rendu", "Relecture", "Correction"]);
   assert.deepEqual(labels({ effort: "max", kind: "montage", effect: false }), ["Montage", "2e version", "Rendu", "Relecture", "Correction"]);
-  assert.deepEqual(labels({ effort: null, kind: "montage", effect: true }), ["Montage", "Effet", "Rendu"]);
+  assert.deepEqual(labels({ effort: null, kind: "montage", effect: true }), ["Montage", "Fabrication", "Rendu"]);
 });
 
 test("a breath between two sentences opens where the voice is quiet, or not at all", () => {

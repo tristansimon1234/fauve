@@ -425,7 +425,7 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
     ctx.notes.push(`correction de l'effet lancée job=${accepted.id} post_id=${postId}`);
     return json({
       status: "started",
-      note: `${doing} : son effet est dessiné image par image, il se refait en entier (${EFFECT_MINUTES} min) ; débité à la livraison sur ce qu'il a coûté. Dis-le en une phrase, sans prix.`,
+      note: `${doing} : sa vidéo se refait en entier (${EFFECT_MINUTES} min) ; débité à la livraison sur ce qu'il a coûté. Dis-le en une phrase, sans prix.`,
     });
   }
 
@@ -912,7 +912,7 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
       // A copy that lays a subject on most shots, and few subjects in her photos: they would come back often, she is told.
       const subjects = accepted.kind === "montage" && route === "chain" ? await fewSubjects(studioId, post_id, accepted.mediaIds).catch(() => null) : null;
       const level = job.effort ? EFFORTS[job.effort] : null;
-      const minutes = route === "agent" ? EFFECT_MINUTES : (level?.minutes ?? EFFORTS.rapide.minutes);
+      const minutes = route === "agent" || route === "reel" ? EFFECT_MINUTES : (level?.minutes ?? EFFORTS.rapide.minutes);
       ctx.notes.push(`montage lancé job=${job.id} pour « ${post.title as string} » post_id=${post_id}${route === "agent" ? " (effet image par image)" : level ? ` (${level.label})` : ""}`);
       return json({
         status: "started",
@@ -1810,7 +1810,7 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
             ...(plan.data.baked
               ? {
                   atelier_effets: effectWords(plan.data).length
-                    ? "effet dessiné image par image : ses mots (mots_de_l_effet) se changent avec effect_words (gratuit) ; tout autre changement passe par montage avec correction: true"
+                    ? "vidéo faite sur mesure : ses mots (mots_de_l_effet) se changent avec effect_words (gratuit) ; tout autre changement passe par montage avec correction: true"
                     : "effet dessiné image par image : ses textes et son effet sont dans l'image ; un changement passe par montage avec correction: true",
                   ...(effectWords(plan.data).length ? { mots_de_l_effet: effectWords(plan.data).map((w) => ({ id: w.id, place: w.label, texte: w.text, max: w.max })) } : {}),
                 }

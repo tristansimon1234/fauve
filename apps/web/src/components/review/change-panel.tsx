@@ -245,7 +245,7 @@ function RedoView({ data, onDone, kind }: Props & { kind: "shorter" | "punchier"
     <div className="flex flex-col gap-2.5">
       <p className="text-[14px] leading-snug text-muted">{text.what}</p>
       <NoteField label="Une précision ?" placeholder={text.placeholder} value={note} onChange={setNote} />
-      <p className="text-[12.5px] leading-snug text-muted">{data.baked ? `${EFFECT_MINUTES} minutes : Edith refait l’effet image par image.` : `${REDO_MINUTES} minutes.`} Ta version actuelle reste, tu pourras y revenir.</p>
+      <p className="text-[12.5px] leading-snug text-muted">{data.baked ? `${EFFECT_MINUTES} minutes : Edith refait la vidéo.` : `${REDO_MINUTES} minutes.`} Ta version actuelle reste, tu pourras y revenir.</p>
       {error && (
         <p role="alert" className="text-[13.5px] font-semibold text-danger">
           {error}
@@ -278,11 +278,11 @@ function WordsView({ data, onDone }: Props) {
         changed.map((w) => ({ id: w.id, text: texts[w.id] ?? "" })),
       );
       if (!result.ok) return setError(result.error);
-      onDone(`C’est parti : Edith pose tes mots sur l’effet, ${EFFECT_WORDS_MINUTES} minutes. Tu peux fermer, ta vidéo se met à jour toute seule.`);
+      onDone(`C’est parti : Edith pose tes mots sur la vidéo, ${EFFECT_WORDS_MINUTES} minutes. Tu peux fermer, ta vidéo se met à jour toute seule.`);
     });
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[14px] leading-snug text-muted">Change les mots, l’effet reste le même.</p>
+      <p className="text-[14px] leading-snug text-muted">Change les mots, le reste ne bouge pas.</p>
       {data.words.map((w) => {
         const value = texts[w.id] ?? "";
         const multiline = w.text.includes("\n") || w.max > 40;
@@ -308,7 +308,7 @@ function WordsView({ data, onDone }: Props) {
           </div>
         );
       })}
-      <p className="text-[12.5px] leading-snug text-muted">Gratuit. {EFFECT_WORDS_MINUTES} minutes : Edith redessine l’effet avec tes mots. Ta version actuelle reste, tu pourras y revenir.</p>
+      <p className="text-[12.5px] leading-snug text-muted">Gratuit. {EFFECT_WORDS_MINUTES} minutes : Edith refait la vidéo avec tes mots. Ta version actuelle reste, tu pourras y revenir.</p>
       {error && (
         <p role="alert" className="text-[13.5px] font-semibold text-danger">
           {error}
@@ -746,7 +746,7 @@ function VoiceView({ data, onDone }: Props) {
       if (picked === null) {
         const result = await setVoiceOff(data.postId);
         return result.ok
-          ? onDone(data.baked ? `Sans voix : Edith refait l’effet sans la voix, ${EFFECT_MINUTES} minutes.` : `Sans voix : la vidéo se refait, ${RERENDER_MINUTES} minutes.`)
+          ? onDone(data.baked ? `Sans voix : Edith refait la vidéo sans la voix, ${EFFECT_MINUTES} minutes.` : `Sans voix : la vidéo se refait, ${RERENDER_MINUTES} minutes.`)
           : setError("Ça n’a pas marché. Réessaie.");
       }
       const result = await putVoice(data.postId, picked, words);

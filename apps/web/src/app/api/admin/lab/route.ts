@@ -21,6 +21,8 @@ import {
   reelLink,
   slidesPlanSchema,
   type Effort,
+  MONTAGE_ROUTES,
+  type MontageRoute,
   type MotionTemplate,
 } from "@fauve/agent";
 import { outputFormat } from "@fauve/agent/answer";
@@ -56,7 +58,7 @@ import { photoRegions } from "@/lib/video/regions";
 //                        reset=1 first removes the case's posts and scenes, for a new first Reel;
 //                        stock=<id>,… other free stock clips (Mixkit ids) for this run, to try a
 //                        clip without a new deploy;
-//                        route=agent|chain makes this Reel with the effects workshop or the chain,
+//                        route=reel|agent|chain makes this Reel with the director, the effects workshop or the former chain,
 //                        to compare them on the same case (else decided as for her);
 //                        free=1 makes it in none of Edith's models (the creative test: the editor and the motion
 //                        designer free with every tool), effort=rapide|soigne|max at that care (else the default);
@@ -146,7 +148,7 @@ type LabCase = {
   /** The vertical photos of a demo studio. */
   photosOf?: { studio: string; max: number };
   /** Who makes the Reel for this run (route=agent|chain), to compare the effects workshop with the chain; else decided as for her. */
-  route?: "agent" | "chain";
+  route?: MontageRoute;
   /** Made in none of Edith's models (free=1): the editor and the motion designer free with every tool (the creative test). */
   free?: boolean;
   /** Its level of care for this run (effort=rapide|soigne|max), else the default. */
@@ -1258,14 +1260,14 @@ export async function POST(request: Request) {
   const own = params.get("own")?.split(",");
   if (own && (own.length > MAX_MEDIA || !own.every((f) => LAB_FILE.test(f)))) return Response.json({ error: "own=<file>,…" }, { status: 400 });
   const route = params.get("route");
-  if (route && route !== "agent" && route !== "chain") return Response.json({ error: "route=agent|chain" }, { status: 400 });
+  if (route && !(MONTAGE_ROUTES as readonly string[]).includes(route)) return Response.json({ error: "route=reel|agent|chain" }, { status: 400 });
   // The creative test (free=1): in none of Edith's models; its care (effort=rapide|soigne|max), else the default.
   const effort = params.get("effort");
   if (effort && !effortSchema.safeParse(effort).success) return Response.json({ error: "effort=rapide|soigne|max" }, { status: 400 });
   const media = own ? { ...c, clips: [], own } : stock ? { ...c, clips: stock.split(",").map(Number) } : c;
   const run = {
     ...media,
-    ...(route ? { route: route as "agent" | "chain" } : {}),
+    ...(route ? { route: route as MontageRoute } : {}),
     ...(params.get("free") === "1" ? { free: true } : {}),
     ...(effort ? { effort: effort as Effort } : {}),
     // effects=0: none of the models' effects lent, the chain as before (to compare with the test on the same videos).

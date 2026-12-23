@@ -2,9 +2,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { needsStabilizing, shakyShare, type ClipAnalysis } from "@fauve/agent";
 import { costMeta } from "@/lib/cost-scope";
+import { env } from "@/lib/env";
 import { cutoutCostEur, stabilizeInSandbox } from "@/lib/render/sandbox";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
+// Only with the former chain (REEL_DIRECTOR off): her footage stays as she filmed it, and a shot too shaky is left out.
 // A shaky video steadied once, as soon as Gemini has read it: the steady copy takes
 // the place of the file (storage_path), so tracking, face boxes, renders and the
 // previews all see the same picture. The original is kept (original_path) and goes
@@ -16,7 +18,7 @@ export const stabilizedPath = (studioId: string, mediaId: string) => `${studioId
 
 /** Steadies the video when Gemini saw it shake; never fails its analysis (the shaky file stays). */
 export async function stabilizeIfShaky(asset: { id: string; studio_id: string; storage_path: string; original_path?: string | null }, analysis: ClipAnalysis): Promise<void> {
-  if (!needsStabilizing(analysis)) return;
+  if (env("REEL_DIRECTOR") || !needsStabilizing(analysis)) return;
   const db = supabaseAdmin();
   try {
     const signed = await db.storage.from("media").createSignedUrl(asset.storage_path, 3600);

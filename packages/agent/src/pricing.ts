@@ -24,6 +24,7 @@ type ModelPrice = { input: number; output: number; cacheRead: number; cacheWrite
 
 const CLAUDE_PRICES_USD: Record<string, ModelPrice> = {
   // Cache writes are billed at 1.25x input when kept 5 minutes, 2x when kept an hour.
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteHour: 8 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteHour: 8 },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWriteHour: 4 },
   // Prompts up to 100K tokens (ours are far below); cache read 0.1x input.

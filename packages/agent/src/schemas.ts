@@ -179,7 +179,7 @@ export const reelFinishSchema = z.object({
   relief: z.enum(["auto", "off"]).optional(),
   steady: z.enum(["auto", "off"]).optional(),
   /**
-   * Its colours (shot-tone.ts): auto, every shot brought to the same light and a light finish (highlights pulled, a
+   * Its colours (shot-tone.ts), as filmed unless asked: auto, every shot brought to the same light and a light finish (highlights pulled, a
    * small glow); natural, the shots matched without the finish (« couleurs naturelles »); off, as filmed (« sans
    * retouche des couleurs »: no correction, no grade of the engine; a look she asked for stays).
    */
@@ -645,10 +645,10 @@ export const editPlanObjectSchema = z.object({
   finish: reelFinishSchema.optional(),
   /** Animations over several shots (see editPlanLayerSchema). */
   layers: z.array(editPlanLayerSchema).max(3).optional(),
-  /** A Reel made by the effects agent (effects.ts): its one shot is the finished video, played as it is. Set by the engine. */
+  /** A Reel made by the effects agent (effects.ts) or by the director of every new Reel (reel-director.ts): its one shot is the finished video, played as it is. Set by the engine. */
   baked: z
     .object({
-      by: z.literal("agent"),
+      by: z.enum(["agent", "director"]),
       session: z.string().min(1).max(80),
       /** Its kit in Storage (its render script and what it reads): the video redone with other words, without the agent. */
       kit: z.string().min(1).max(300).optional(),

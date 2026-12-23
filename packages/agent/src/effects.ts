@@ -95,7 +95,7 @@ export type EffectsTaskInput = {
   /** Her charter: colours, the main one first, and fonts (titles, then text); her signature as lines. */
   brand: { colors: string[]; fonts: string[]; signature?: string };
   /** Her files, as mounted in the container, with what each one shows when it was read. */
-  files: { name: string; kind: "video" | "photo"; seconds?: number | null; about?: string | null }[];
+  files: { name: string; kind: "video" | "photo"; seconds?: number | null; about?: string | null; /** What is said in it, timed (a JSON file), for the director. */ words?: string }[];
   /** A voice over the Reel (hers or Edith's), with its words timed in a JSON file. */
   voice?: { name: string; words: string; seconds: number; text: string } | null;
   /** The Reel she copies (« Steal »): its style, in lines; never its words nor its images. */
@@ -418,8 +418,11 @@ export function effectBlurBrief(kinds: string[]): string {
   return `Floute ${what} dans ce Reel, partout où on les voit (un flou qui suit chaque image), sans toucher à l'effet ; garde tout le reste tel quel.`;
 }
 
-/** A Reel the agent made: kept as a plan of one shot (its video), marked as made outside the engine, with its kit when it left one. */
+/** A Reel an agent made (the effects workshop, or the director of every new Reel): kept as a plan of one shot (its video), marked as made outside the engine, with its kit when it left one. */
 export function effectPlan(input: {
+  by?: "agent" | "director";
+  /** The tempo it was cut on: its music is composed at it. */
+  tempo?: number;
   mediaId: string;
   seconds: number;
   session: string;
@@ -437,7 +440,8 @@ export function effectPlan(input: {
     transitions: "cut",
     subtitles: false,
     music: null,
-    baked: { by: "agent", session: input.session, ...(input.kit ? { kit: input.kit.path, words: input.kit.words, files: input.kit.files } : {}) },
+    ...(input.tempo ? { tempo: input.tempo } : {}),
+    baked: { by: input.by ?? "agent", session: input.session, ...(input.kit ? { kit: input.kit.path, words: input.kit.words, files: input.kit.files } : {}) },
     ...(input.voice ? { voice: input.voice } : {}),
   };
 }

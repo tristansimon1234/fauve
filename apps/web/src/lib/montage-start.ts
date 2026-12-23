@@ -1,5 +1,5 @@
 import "server-only";
-import { DEFAULT_EFFORT, effortSchema, queuedLine, type RequestEntry, type RequestLine } from "@fauve/agent";
+import { DEFAULT_EFFORT, effortSchema, queuedLine, type MontageRoute, type RequestEntry, type RequestLine } from "@fauve/agent";
 import { acceptQuote, createMontageQuote, type AcceptedQuote } from "@/lib/credits";
 import { queueJob } from "@/lib/jobs";
 import { queueWait, takeTurn } from "@/lib/montage-queue";
@@ -36,7 +36,7 @@ export async function startMontage(
     waId?: string;
     replyTo?: string;
     notify?: boolean;
-    route?: "agent" | "chain";
+    route?: MontageRoute;
     conversationId?: string;
     request?: { via: RequestEntry["via"]; lines: RequestLine[] };
   } = {},

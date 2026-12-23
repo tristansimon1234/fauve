@@ -467,7 +467,7 @@ function MontageProgress({ quote, live, focus, onAsk }: { quote: CardQuote; live
     quote.stage === "waiting"
       ? "Beaucoup de commerces en ce moment : ton Reel attend son tour"
       : quote.stage === "effects"
-      ? "Edith fait l’effet image par image et vérifie chaque geste"
+      ? "Edith monte ta vidéo, la regarde et la corrige"
       : quote.stage === "alternative"
       ? "Une 2e version, pour comparer"
       : quote.stage === "render"
